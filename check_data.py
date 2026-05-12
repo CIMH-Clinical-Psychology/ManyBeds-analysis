@@ -17,10 +17,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 from tqdm import tqdm
 import data
-
+import re
 
 file = sleep_utils.gui.choose_file(exts=['edf', 'bdf', 'vhdr', 'fif'])
-raw = data.load_raw(file, labid='C06')
+
+labid = re.search(r'/([^/]+)/[^/]+$', file).group(1)
+
+raw = data.load_raw(file, labid=labid)
 
 fname = Path(file).stem
 
@@ -62,21 +65,20 @@ import base64
 from io import BytesIO
 from mne.channels.layout import _find_topomap_coords
 
-eeg_raw = raw.copy().pick('eeg')
-ch_names = eeg_raw.ch_names
+ch_names = raw.ch_names
 
 # try to get 2D topomap coords; fall back to a grid if digitization missing
 try:
-    pos = _find_topomap_coords(eeg_raw.info, picks='eeg')
+    pos = _find_topomap_coords(raw.info, picks='eeg')
     if not np.all(np.isfinite(pos)) or np.allclose(pos, 0):
         raise ValueError('invalid positions')
     has_montage = True
 except Exception:
     # try applying a standard montage by name match
     try:
-        eeg_raw.set_montage('standard_1020', match_case=False,
+        raw.set_montage('standard_1020', match_case=False,
                             on_missing='ignore')
-        pos = _find_topomap_coords(eeg_raw.info, picks='eeg')
+        pos = _find_topomap_coords(raw.info, picks='eeg')
         if not np.all(np.isfinite(pos)):
             raise ValueError
         has_montage = True
@@ -93,8 +95,8 @@ except Exception:
 spectrograms = {}
 fig, ax = plt.subplots(1, 1, figsize=(10, 3))
 
-for ch in tqdm(ch_names, 'creating specgrams'):
-    data = eeg_raw.get_data(picks=ch).squeeze()
+for ch in tqdm(raw.ch_names, 'creating specgrams'):
+    data = raw.get_data(picks=ch).squeeze()
     ax.clear()
     sleep_utils.specgram_multitaper(data, sfreq=raw.info['sfreq'],
                                     title=str(ch), ax=ax)

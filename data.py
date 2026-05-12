@@ -8,6 +8,7 @@ some preliminary functions to load data
 @author: simon.kern
 """
 import mne
+import warnings
 
 def load_raw(file, labid):
     """load a mne.raw and set reference and channel types"""
@@ -25,9 +26,39 @@ def load_raw(file, labid):
         mapping = {ch:typ for typ, channels in channel_types.items() for ch in channels}
 
         raw = mne.io.read_raw(file, preload=True)
-        raw.set_channel_types(mapping)
+        for ch in raw.ch_names:
+            if not ch in mapping:
+                print(f'{ch=} not in mapping')
+        raw.set_channel_types({ch:typ for ch, typ in mapping.items() if ch in raw.ch_names})
         raw.set_eeg_reference(eeg_reference)
+        return raw
+    if labid=='C14':
+        name = 'Japan'
+        location = 'XYZ'
+        # eeg_reference = ['A1', 'A2']
+        channel_types = {'eeg': ['EEG Fpz-M2', 'EEG F3-M2', 'EEG Fz-M2',
+                                 'EEG F4-M1', 'EEG M1-CPz', 'EEG C3-M2',
+                                 'EEG Cz-M2', 'EEG C4-M1', 'EEG M2-CPz',
+                                 'EEG P3-M2', 'EEG Pz-M2', 'EEG P4-M1',
+                                 'EEG O1-M2', 'EEG O2-M1', 'EEG EOG-M2',
+                                 'EEG Oz-M2', 'EEG BIP8-X'],
+                         'eog': ['EEG EOG-M2'],
+                         # 'stim': ['DC04', 'DC05', 'DC06'],
+                         # 'syst': ['EEG Mark1','EEG Mark2', 'Events/Markers']
+                         }
+        mapping = {ch:typ for typ, channels in channel_types.items() for ch in channels}
+
+        raw = mne.io.read_raw(file, preload=True)
+        for ch in raw.ch_names:
+            if not ch in mapping:
+                print(f'{ch=} not in mapping')
+        raw.set_channel_types({ch:typ for ch, typ in mapping.items() if ch in raw.ch_names})
+        # raw.set_eeg_reference(eeg_reference)
         return raw
 
     else:
-        raise NotImplemented(f'only preliminary analysis, not implemented for {labid=}')
+
+        warnings.warn(f'only preliminary analysis, not implemented for {labid=}. will try loading')
+
+        raw = mne.io.read_raw(file, preload=True)
+        return raw
