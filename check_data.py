@@ -19,7 +19,7 @@ from tqdm import tqdm
 import data
 import re
 
-file = sleep_utils.gui.choose_file(exts=['edf', 'bdf', 'vhdr', 'fif'])
+file = sleep_utils.gui.choose_file(exts=['edf', 'bdf', 'vhdr', 'fif'], default_dir='/zi/flstorage/group_klips/data/data/manybeds_data/eeg_data/')
 
 labid = re.search(r'/([^/]+)/[^/]+$', file).group(1)
 
@@ -98,6 +98,9 @@ fig, ax = plt.subplots(1, 1, figsize=(10, 3))
 for ch in tqdm(raw.ch_names, 'creating specgrams'):
     data = raw.get_data(picks=ch).squeeze()
     ax.clear()
+    if len(np.unique(data))==1:
+        # create tiny pertubations, else the multitaper algorithm complains
+        data *= 1 + (np.random.rand(*data.shape)-0.5)*0.0000000001
     sleep_utils.specgram_multitaper(data, sfreq=raw.info['sfreq'],
                                     title=str(ch), ax=ax)
     fig.tight_layout()
