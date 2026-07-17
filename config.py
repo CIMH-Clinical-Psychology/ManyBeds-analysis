@@ -10,9 +10,11 @@ import os
 from pathlib import Path
 import runpy
 from argparse import Namespace
+import re
 
 #placeholder until i come up with a better config structure
-datadir = '/zi/flstorage/group_klips/data/data/manybeds_data/eeg_data/'
+nextcloud_dir = Path('/zi/home/simon.kern/zi_nextcloud/Projects/2025.08 ManyBeds/ManyBedsLabs/')
+data_dir = Path('/zi/flstorage/group_klips/data/data/manybeds_data/raw_eeg_data/')
 
 
 def get_config(labid):
@@ -31,4 +33,27 @@ def get_config(labid):
     return cfg
 
 
-trigger = {}
+
+trigger_map_sart = {32: 'non-target digit',
+                    33: 'target digit',
+                    64: 'keypress',
+                    254: 'experiment start',
+                    255: 'experiment end',
+                    6: 'break start',
+                    7: 'break end',
+                    16: 'probe',
+                    227: 'sound control',
+                    } \
+                    | {17+i: f'probe response {i}' for i in range(5)} \
+                     | {128+i: f'sound {i}' for i in range(1, 52)}
+
+trigger_map_sleep = {254: 'experiment start',
+                     255: 'experiment end',
+                     6: 'stim start',
+                     7: 'stim stop',
+                     8: 'background started',
+                     9: 'background stopped',
+                     10: 'test sound played',
+                     227: 'sound control',
+                     } \
+                     | {128+i: f'sound {i}' for i in range(1, 52)}
