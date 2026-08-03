@@ -11,27 +11,29 @@ from pathlib import Path
 import runpy
 from argparse import Namespace
 import re
+import getpass
+import warnings
+import platform
 
-#placeholder until i come up with a better config structure
-nextcloud_dir = Path('/zi/home/simon.kern/zi_nextcloud/Projects/2025.08 ManyBeds/ManyBedsLabs/')
-data_dir = Path('/zi/flstorage/group_klips/data/data/manybeds_data/raw_eeg_data/')
+HOME = Path.home()
+user = getpass.getuser().lower()
 
+cache_dir = f'{HOME}/.joblib-manybeds/'
 
-def get_config(labid):
-    """create a config object for a specific lab"""
-    assert labid.startswith('C') and len(labid)==3
+if platform.node().startswith('zislrds'):
+    # cluster/VM
+    nextcloud_dir = Path(f'{HOME}/zi_nextcloud/Projects/2025.08 ManyBeds/ManyBedsLabs/')
+    data_dir = Path('/zi/flstorage/group_klips/data/data/manybeds_data/raw_eeg_data/')
 
-    lab_config = Path(__file__).absolute().parent / 'configs' / f'{labid}_config.py'
-    assert lab_config.is_file()
-    exec(str(lab_config))
+elif user=='simon.kern':
+    # laptop
+    nextcloud_dir = Path(f'{HOME}/ZI-Cloud/Projects/2025.08 ManyBeds/ManyBedsLabs/')
+    data_dir = Path('W:/group_klips/data/data/manybeds_data/raw_eeg_data/')
 
-    var = runpy.run_path(lab_config)
-
-    cfg = Namespace()
-
-    cfg.eeg_reference = var.eeg_reference
-    return cfg
-
+elif user=='simon' and platform.node()=='simon-KUBUNTU':
+    # workstation
+    nextcloud_dir = Path(f'{HOME}/zi_nextcloud/Projects/2025.08 ManyBeds/ManyBedsLabs/')
+    data_dir = None
 
 
 trigger_map_sart = {32: 'non-target digit',
@@ -57,3 +59,9 @@ trigger_map_sleep = {254: 'experiment start',
                      227: 'sound control',
                      } \
                      | {128+i: f'sound {i}' for i in range(1, 52)}
+
+
+#%% checks
+
+if not nextcloud_dir.exists():
+    warnings.warn(f"nextcloud dir from config does not exist: {nextcloud_dir}")

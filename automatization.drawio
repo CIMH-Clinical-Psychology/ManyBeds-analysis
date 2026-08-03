@@ -1,0 +1,151 @@
+<mxfile host="Electron" agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/26.0.9 Chrome/128.0.6613.186 Electron/32.2.5 Safari/537.36">
+  <diagram name="Seite-1" id="gUqWBUJ6DBMjEkZKXpL4">
+    <mxGraphModel dx="1488" dy="1013" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-2" edge="1" parent="1" source="GyZTBLg9yRs0GWHwOrK7-1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;" target="GyZTBLg9yRs0GWHwOrK7-3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="290" y="250" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-4" connectable="0" parent="GyZTBLg9yRs0GWHwOrK7-2" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="C01/Upload/" vertex="1">
+          <mxGeometry relative="1" x="-0.0545" y="2" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;" value="new file(s)" vertex="1">
+          <mxGeometry height="60" width="120" x="230" y="40" as="geometry" />
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-13" edge="1" parent="1" source="GyZTBLg9yRs0GWHwOrK7-3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;" target="GyZTBLg9yRs0GWHwOrK7-12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-3" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;" value="Nextcloud" vertex="1">
+          <mxGeometry height="100" width="70" x="255" y="210" as="geometry" />
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-10" edge="1" parent="1" source="GyZTBLg9yRs0GWHwOrK7-5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="GyZTBLg9yRs0GWHwOrK7-6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-5" parent="1" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;fontStyle=1;fillColor=none;" value="Branching Logic" vertex="1">
+          <mxGeometry height="650" width="794.55" x="205.45" y="380" as="geometry" />
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-6" parent="1" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;" value="cron: call every hour" vertex="1">
+          <mxGeometry height="47.8125" width="68.48484848484848" y="491.5625" as="geometry" />
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-9" edge="1" parent="1" source="GyZTBLg9yRs0GWHwOrK7-6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0;entryY=0.159;entryDx=0;entryDy=0;entryPerimeter=0;" target="GyZTBLg9yRs0GWHwOrK7-5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="34" y="472" />
+              <mxPoint x="205" y="472" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-18" edge="1" parent="1" source="GyZTBLg9yRs0GWHwOrK7-12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;" target="GyZTBLg9yRs0GWHwOrK7-17">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-4" connectable="0" parent="GyZTBLg9yRs0GWHwOrK7-18" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="List of files: [C03_DG4Q3.VHDR, ...]" vertex="1">
+          <mxGeometry relative="1" x="-0.1153" y="-2" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-12" parent="1" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=top;fontStyle=1" value="Check new EEG files" vertex="1">
+          <mxGeometry height="28.44" width="170" x="270" y="431.56" as="geometry" />
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-16" parent="1" style="text;whiteSpace=wrap;html=1;" value="&lt;span style=&quot;color: rgb(0, 0, 0); font-family: Helvetica; font-size: 12px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: center; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; background-color: rgb(251, 251, 251); text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial; display: inline !important; float: none;&quot;&gt;see if there are new files&lt;/span&gt;" vertex="1">
+          <mxGeometry height="40" width="160" x="220" y="320" as="geometry" />
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-21" edge="1" parent="1" source="GyZTBLg9yRs0GWHwOrK7-17" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="GyZTBLg9yRs0GWHwOrK7-20">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-22" connectable="0" parent="GyZTBLg9yRs0GWHwOrK7-21" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="All files present&amp;nbsp;&lt;div&gt;that are expected?&lt;/div&gt;" vertex="1">
+          <mxGeometry relative="1" x="-0.1542" y="3" as="geometry">
+            <mxPoint x="-58" y="11" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-6" edge="1" parent="1" source="GyZTBLg9yRs0GWHwOrK7-17" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;fillColor=#fff2cc;strokeColor=#d6b656;" target="GyZTBLg9yRs0GWHwOrK7-23">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="575" y="528" />
+              <mxPoint x="575" y="550" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-7" connectable="0" parent="ltMGEU1hak5_XU1qd6dm-6" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="Additional files? Warning, but leave in folder" vertex="1">
+          <mxGeometry relative="1" x="-0.7433" y="-4" as="geometry">
+            <mxPoint x="100" y="-16" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-10" edge="1" parent="1" source="GyZTBLg9yRs0GWHwOrK7-17" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.75;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=1;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="GyZTBLg9yRs0GWHwOrK7-23">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-11" connectable="0" parent="ltMGEU1hak5_XU1qd6dm-10" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="Files missing? Error! Keep file for next scan cycle" vertex="1">
+          <mxGeometry relative="1" x="-0.3573" y="1" as="geometry">
+            <mxPoint x="56" y="-8" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-17" parent="1" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=middle;" value="&lt;div&gt;&lt;b&gt;Find Sidecars (log/mat)&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="35" width="170" x="270" y="510" as="geometry" />
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-12" edge="1" parent="1" source="GyZTBLg9yRs0GWHwOrK7-20" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;fillColor=#f8cecc;strokeColor=#b85450;" target="GyZTBLg9yRs0GWHwOrK7-23">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-13" connectable="0" parent="ltMGEU1hak5_XU1qd6dm-12" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="Files missing? Error! Keep file for next scan cycle" vertex="1">
+          <mxGeometry relative="1" x="-0.6093" as="geometry">
+            <mxPoint x="58" y="-8" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-15" edge="1" parent="1" source="GyZTBLg9yRs0GWHwOrK7-20" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="ltMGEU1hak5_XU1qd6dm-14">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-16" connectable="0" parent="ltMGEU1hak5_XU1qd6dm-15" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="All checks passed?" vertex="1">
+          <mxGeometry relative="1" x="-0.075" as="geometry">
+            <mxPoint x="-55" y="3" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-20" parent="1" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=middle;align=center;" value="&lt;div&gt;&lt;b style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;check their integrity&lt;/b&gt;&lt;/div&gt;&lt;div&gt;&lt;b style=&quot;background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));&quot;&gt;(logfiles match etc?)&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="50" width="170" x="270" y="680" as="geometry" />
+        </mxCell>
+        <mxCell id="GyZTBLg9yRs0GWHwOrK7-23" parent="1" style="ellipse;whiteSpace=wrap;html=1;" value="Telegram bot" vertex="1">
+          <mxGeometry height="80" width="120" x="710" y="532.5" as="geometry" />
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-17" edge="1" parent="1" source="ltMGEU1hak5_XU1qd6dm-14" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;fillColor=#d5e8d4;strokeColor=#82b366;" target="GyZTBLg9yRs0GWHwOrK7-23">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="790" y="835" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-18" connectable="0" parent="ltMGEU1hak5_XU1qd6dm-17" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="Send report for review" vertex="1">
+          <mxGeometry relative="1" x="-0.6909" as="geometry">
+            <mxPoint x="52" y="-11" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-20" edge="1" parent="1" source="ltMGEU1hak5_XU1qd6dm-14" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="355" y="920" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-21" connectable="0" parent="ltMGEU1hak5_XU1qd6dm-20" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];" value="copy&amp;amp;remove original&amp;nbsp;&lt;div&gt;after hash-check&lt;/div&gt;" vertex="1">
+          <mxGeometry relative="1" x="0.0053" y="-1" as="geometry">
+            <mxPoint x="-56" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-14" parent="1" style="rounded=0;whiteSpace=wrap;html=1;verticalAlign=middle;align=center;" value="&lt;div&gt;&lt;b&gt;Create Report&lt;/b&gt;&lt;/div&gt;" vertex="1">
+          <mxGeometry height="50" width="170" x="270" y="810" as="geometry" />
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-24" edge="1" parent="1" source="ltMGEU1hak5_XU1qd6dm-22" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" target="ltMGEU1hak5_XU1qd6dm-23">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-22" parent="1" style="ellipse;whiteSpace=wrap;html=1;" value="automatization_problems.json" vertex="1">
+          <mxGeometry height="50" width="200" x="650" y="920" as="geometry" />
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-23" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="records all problems that were found in the last scan cycle. All reported problems will be ignored on next scan. remove file to rescan" vertex="1">
+          <mxGeometry height="60" width="190" x="800" y="840" as="geometry" />
+        </mxCell>
+        <mxCell id="ltMGEU1hak5_XU1qd6dm-25" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;" value="flstorage" vertex="1">
+          <mxGeometry height="100" width="70" x="320" y="920" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

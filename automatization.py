@@ -43,18 +43,20 @@ NOT performed:
 """
 import os
 import time
+import utils
+from pathlib import Path
 import numpy as np
 import pandas as pd
 import mne
 from meg_utils import misc
 import config
+import telegram_utils
 import json
 import logging
+from tqdm import tqdm
+import data_checks
 
-#%%#### check for new data in Nextcloud
 
-# save all files and hashes here to check for new files
-hash_file = config.nextcloud_dir / '.files-hashes.json'
 log_file = config.nextcloud_dir / 'automatization.log'
 problems_file = config.nextcloud_dir / 'automatization_problems.json'
 
@@ -65,56 +67,32 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-if os.path.exists(hash_file):
-    with open(hash_file, 'r') as f:
-        hashes = json.load(f)
-else:
-    hashes = {}
+#%%#### check for new data in Nextcloud
 
-lab_folders = misc.list_files(config.nextcloud_dir, only_folders=True, patterns='C*',
-                       as_path=True)
-logger.info(f'found {len(lab_folders)} labs in {config.nextcloud_dir}')
 
-new_files = {}
+# scan all EEG files in the folder
+# for now, we do not accept NIHON .eeg files - they clash with brainvision
+# .eeg files - if any lab uses Nihon system, we need to change that
+eeg_files = misc.list_files(config.nextcloud_dir, patterns='C??/Upload/*',
+                            exts=['vhdr', 'fif', 'edf', 'bdf'],
+                            as_path=True)
 
-for folder in lab_folders:
-    lab_id = folder.name
-    assert len(lab_id)==3, f'{folder=} does not seem to be a proper lab folder? please check {config.nextcloud_dir=}'
-    upload_dir = folder / 'Upload'
-
-    if not upload_dir.is_dir():
-        logger.warning(f'Upload dir not found for {lab_id=}: {upload_dir=}')
-        continue
-
-    files = misc.list_files(upload_dir, as_path=True)
-
-    new_files_lab = []
-
-    for file in files:
-        file_id = folder.name + '/' + file.name
-        file_hash = misc.hash_file(file)
-
-        if not file_id in hashes:
-            # we have a new file, yay!
-            new_files_lab += [file]
-            hashes[file_id] = file_hash
-
-        elif hashes[file_id] == file_hash:
-            # we have an old file, ignore, this has been reported before
-            continue
-        else: # hash matches, we already know about this file
-            # hash mismatch, oh no!
-            #TODO: raise exception/forward to telegream
-            continue
-    if new_files_lab:
-        new_files[lab_id] = new_files_lab
+for file in eeg_files:
+    res = data_checks.RawRecording(file)
+    asdf
+asd
 
 #%%#### copy files to permanent raw data storage
 # now we have a list of all new uploaded files in new_files
 # next we need to copy them to our raw_data storage
 
+# group the new files by the lab folder they were uploaded to
+new_files_per_lab = {}
+for file in new_files:
+    new_files_per_lab.setdefault(file.parents[1].name, []).append(file)
+
 # check only labs that have new files
-for lab_id, files in new_files.items():
+for lab_id, files in new_files_per_lab.items():
 
     # load csv file with conditions
     df = pd.read_csv(config.nextcloud_dir / lab_id / f'{lab_id}_export.csv')
@@ -141,3 +119,21 @@ for lab_id, files in new_files.items():
 
     # next comes a heuristic for the files that are in the folder
     # for file in files:
+
+#%%#### report any recordings still left in the Upload folders
+# once the automatization actually moves processed files out of the Upload
+# folders, this will only report files that failed processing. for now,
+# since moving is not yet implemented, this reports everything found.
+
+def warn_leftover_files(nextcloud_dir):
+    """scan the nextcloud dir again and send a telegram warning listing
+    all EEG recording files that are still left in the Upload folders"""
+    leftover = _scan_nextcloud(nextcloud_dir)
+    if leftover:
+        msg = f'{len(leftover)} files still left in Upload folders:\n' + \
+              '\n'.join(sorted(leftover))
+        logger.warning(msg)
+        telegram_utils.send_message(msg)
+    return leftover
+
+warn_leftover_files(config.nextcloud_dir)

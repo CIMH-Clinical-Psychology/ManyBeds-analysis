@@ -14,6 +14,7 @@ framework would force an event loop we do not need here.
 import html
 import functools
 import traceback
+from pathlib import Path
 
 import requests
 
@@ -78,6 +79,48 @@ def send_message(text, chat_id=None, token=None, as_code=True):
         resp.raise_for_status()
         responses.append(resp.json())
     return responses
+
+
+def send_document(path, caption=None, chat_id=None, token=None):
+    """Send a file (e.g. an HTML report) to a Telegram chat.
+
+    The file is uploaded as a document, so it arrives as a downloadable
+    attachment. Note: Telegram does not render HTML inline in the chat;
+    on mobile, tapping the file opens it in the device's browser/viewer,
+    which is not always reliable for self-contained HTML. For a guaranteed
+    in-app view, host the HTML and `send_message` the URL instead.
+
+    Parameters
+    ----------
+    path : str or Path
+        File to upload.
+    caption : str, optional
+        Short text shown with the file (plain text, max 1024 chars).
+    chat_id : str or int, optional
+        Target chat. Defaults to the module-level CHAT_ID.
+    token : str, optional
+        Bot token. Defaults to the module-level BOT_TOKEN.
+
+    Returns
+    -------
+    dict
+        The parsed JSON response.
+    """
+    token = token or BOT_TOKEN
+    chat_id = chat_id or CHAT_ID
+    if not token or not chat_id:
+        raise ValueError("BOT_TOKEN and CHAT_ID must be set.")
+
+    path = Path(path)
+    url = "https://api.telegram.org/bot{}/sendDocument".format(token)
+    with open(path, "rb") as f:
+        resp = requests.post(
+            url,
+            data={"chat_id": chat_id, "caption": (caption or "")[:1024]},
+            files={"document": (path.name, f)},
+        )
+    resp.raise_for_status()
+    return resp.json()
 
 
 def notify_errors(func=None, *, chat_id=None, token=None, reraise=True):

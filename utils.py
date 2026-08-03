@@ -14,6 +14,8 @@ against a standard 10-05 montage.
 """
 import re
 import mne
+import json
+from pathlib import Path
 
 # old 10-20 labels -> modern 10-10/10-05 equivalents used by MNE montages
 _ALIASES = {
@@ -133,3 +135,12 @@ def make_montage(ch_names, montage='standard_1005'):
     mapping = map_to_standard_montage(ch_names, montage=montage)
     ch_pos = {orig: std_pos[label] for orig, label in mapping.items()}
     return mne.channels.make_dig_montage(ch_pos=ch_pos, coord_frame='head')
+
+
+def load_json(json_file, default={}):
+    json_file = Path(json_file)
+    if not json_file.exists():
+        return default
+    with open(json_file, 'r') as f:
+        content = json.load(f)
+    return content
