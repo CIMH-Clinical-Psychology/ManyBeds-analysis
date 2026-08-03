@@ -9,9 +9,21 @@ some preliminary functions to load data
 """
 import mne
 import warnings
+from joblib import Memory
+from meg_utils import misc
 
+import config
+
+# Memory(None) simply does not cache anything, so a machine that has no
+# cache_dir in the config still works, it just always reloads
+memory = Memory(config.cache_dir, verbose=0)
+
+@misc.filecache('file', memory=memory)
 def load_raw(file, lab_id):
-    """load a mne.raw and set reference and channel types"""
+    """load a mne.raw and set reference and channel types
+
+    cached on disk, keyed on the state of `file`: if the recording on disk
+    changes, the cached raw is discarded (see meg_utils.misc.filecache)"""
 
     if lab_id=='C03':
         name = 'Greenville'
@@ -78,6 +90,6 @@ def load_raw(file, lab_id):
 
     else:
 
-        warnings.warn(f'only preliminary analysis, not implemented for {labid=}. will try loading')
+        warnings.warn(f'only preliminary analysis, not implemented for {lab_id=}. will try loading')
         raw = mne.io.read_raw(file, preload=True)
         return raw

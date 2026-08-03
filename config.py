@@ -18,12 +18,15 @@ import platform
 HOME = Path.home()
 user = getpass.getuser().lower()
 
-cache_dir = f'{HOME}/.joblib-manybeds/'
+# where joblib caches results. None means no caching at all, so a machine
+# that is not listed below still works, just without a cache
+cache_dir = None
 
 if platform.node().startswith('zislrds'):
     # cluster/VM
     nextcloud_dir = Path(f'{HOME}/zi_nextcloud/Projects/2025.08 ManyBeds/ManyBedsLabs/')
     data_dir = Path('/zi/flstorage/group_klips/data/data/manybeds_data/raw_eeg_data/')
+    cache_dir = f'{HOME}/.joblib-manybeds/'
 
 elif user=='simon.kern':
     # laptop
@@ -34,6 +37,7 @@ elif user=='simon' and platform.node()=='simon-KUBUNTU':
     # workstation
     nextcloud_dir = Path(f'{HOME}/zi_nextcloud/Projects/2025.08 ManyBeds/ManyBedsLabs/')
     data_dir = None
+    cache_dir = f'{HOME}/.joblib-manybeds/'
 
 
 trigger_map_sart = {32: 'non-target digit',
@@ -65,3 +69,7 @@ trigger_map_sleep = {254: 'experiment start',
 
 if not nextcloud_dir.exists():
     warnings.warn(f"nextcloud dir from config does not exist: {nextcloud_dir}")
+
+if cache_dir is None:
+    warnings.warn(f"no cache_dir set in config.py for {user}@{platform.node()}, "
+                  "results will not be cached")
