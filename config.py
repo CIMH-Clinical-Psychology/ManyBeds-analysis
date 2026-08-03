@@ -32,6 +32,7 @@ elif user=='simon.kern':
     # laptop
     nextcloud_dir = Path(f'{HOME}/ZI-Cloud/Projects/2025.08 ManyBeds/ManyBedsLabs/')
     data_dir = Path('W:/group_klips/data/data/manybeds_data/raw_eeg_data/')
+    cache_dir = f'{HOME}/.joblib-manybeds/'
 
 elif user=='simon' and platform.node()=='simon-KUBUNTU':
     # workstation

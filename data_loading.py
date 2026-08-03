@@ -46,7 +46,6 @@ def load_raw(file, lab_id):
 
     if lab_id=='C06':
         name = 'Japan'
-        location = 'XYZ'
         eeg_reference = ['A1', 'A2']
         channel_types = {'eeg': ['Fp1', 'Fp2', 'F3', 'F4', 'C3', 'C4', 'P3', 'P4',
                                   'O1', 'O2', 'F7', 'T3', 'T5', 'T6', 'Fz', 'Cz', 'Pz',
@@ -66,7 +65,6 @@ def load_raw(file, lab_id):
 
     if lab_id=='C14':
         name = 'Japan'
-        location = 'XYZ'
         # eeg_reference = ['A1', 'A2']
         channel_types = {'eeg': ['EEG Fpz-M2', 'EEG F3-M2', 'EEG Fz-M2',
                                  'EEG F4-M1', 'EEG M1-CPz', 'EEG C3-M2',
@@ -78,6 +76,7 @@ def load_raw(file, lab_id):
                          # 'stim': ['DC04', 'DC05', 'DC06'],
                          # 'syst': ['EEG Mark1','EEG Mark2', 'Events/Markers']
                          }
+
         mapping = {ch:typ for typ, channels in channel_types.items() for ch in channels}
 
         raw = mne.io.read_raw(file, preload=True)
@@ -89,7 +88,6 @@ def load_raw(file, lab_id):
         return raw
 
     else:
-
         warnings.warn(f'only preliminary analysis, not implemented for {lab_id=}. will try loading')
         raw = mne.io.read_raw(file, preload=True)
         return raw

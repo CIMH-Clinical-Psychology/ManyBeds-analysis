@@ -24,6 +24,7 @@ import warnings
 from deepdiff import DeepDiff
 import shutil
 import telegram_utils
+import data_loading
 
 # levels accepted by RawRecording.log(), with 'warn' as alias for 'warning'
 LEVELS = {'warn': logging.WARNING,
@@ -163,6 +164,55 @@ def infer_log_files(file, lab_id=None, participant_id=None, condition=None):
         sanity_check_is_correct_log_file(log_file, lab_id, participant_id, condition)
     return log_files
 
+def infer_trigger_setup(raw, lab_id):
+    """labs can save triggers as annotations or inside a trigger channel.
+    in the latter case, there can be single-value labs or regular
+    trigger channel labs
+
+    Returns
+    -------
+    str
+        'annotations'     : the triggers are already in raw.annotations
+        'trigger-channel' : a stim channel that carries the trigger values
+        'single-value'    : a stim channel that only pulses, always the same
+                            value, so the values must come from the log file
+    """
+    if lab_id == 'C03':
+        return 'annotations'
+    elif lab_id == 'C06':
+        return 'single-value'
+    elif lab_id == 'XXX':
+        return 'trigger-channel'
+
+    # I don't have the full list available right now, so here's some logic to
+    # infer the trigger setup from the raw file itself.
+
+    annotations = filter_annotations(raw.annotations)
+
+    if len(annotations)>0:
+        return 'annotations'
+
+    # 'stim' must be in raw.get_channel_types(), else give a warning. that
+    # must then be added to load_raw routine for that lab. we also expect
+    # that only one stim channel is there
+    stim_channels = [ch for ch, ch_type in zip(raw.ch_names,
+                                               raw.get_channel_types())
+                     if ch_type=='stim']
+    if len(stim_channels)==0:
+        raise NotImplementedError(f'no annotations and no stim channel for '
+                                  f'{lab_id=}, please add the channel types '
+                                  f'for this lab to data_loading.load_raw')
+    if len(stim_channels)>1:
+        warnings.warn(f'several stim channels for {lab_id=}: {stim_channels}, '
+                      f'using {stim_channels[0]}. Please set the channel types '
+                      f'for this lab in data_loading.load_raw')
+
+    # if the channel only ever sends one and the same value, the value cannot
+    # tell the events apart and must come from the log file
+    trigger_data = raw.get_data(stim_channels[0])
+    values = set(np.unique(trigger_data)) - {0}
+    return 'single-value' if len(values)<2 else 'trigger-channel'
+
 def sanity_check_is_correct_log_file(log_file, lab_id, participant_id, condition):
     assert isinstance(log_file, (str, os.PathLike))
     with open(log_file, 'r') as f:
@@ -178,6 +228,7 @@ def sanity_check_is_correct_log_file(log_file, lab_id, participant_id, condition
 
     assert participant_id in log
     assert lab_id in log
+
 
 def check_log_is_as_expected(log_files, lab_id, subj_id, condition):
     """checks that the log files contain what we expect they should contain
@@ -215,6 +266,10 @@ def check_log_is_as_expected(log_files, lab_id, subj_id, condition):
             assert set(mapping.values())==set([3]), 'number of triggers not as expected! {mapping=}'
 
         elif condition=='SLEEP':
+            df_trig = log_to_triggers(file, condition)
+            mask = df_trig.name.map(lambda x: x.startswith('sound') and not 'control' in x)
+            df_trig_filt = df_trig[mask]
+
             # check all values of log file are in the anticlust file
             for code in df_trig_filt.code.values:
                 assert code-128 in cues, f'code in log that is not in anticlust! {code=}, {cues=}'
@@ -412,12 +467,21 @@ def _annotation2code(annotation):
     return int(numbers[0])
 
 def filter_annotations(annotations, ignore=["Comment/*"]):
-    """filter annotations such that comments are removed"""
-    annot_filtered = []
-    for annot in annotations:
-        if not any([fnmatch(annot['description'], p) for p in ignore]):
-            annot_filtered += [annot]
-    return annot_filtered
+    """filter annotations such that comments are removed
+
+    Takes and returns an mne.Annotations (a list of annotations works as
+    input, too), so the result can go straight into raw.set_annotations()
+    or into check_annotations_to_logfiles().
+    """
+    kept = [annot for annot in annotations
+            if not any([fnmatch(annot['description'], p) for p in ignore])]
+
+    # keep the time reference, else the onsets would change their meaning
+    orig_time = getattr(annotations, 'orig_time', None)
+    return mne.Annotations(onset=[annot['onset'] for annot in kept],
+                           duration=[annot['duration'] for annot in kept],
+                           description=[annot['description'] for annot in kept],
+                           orig_time=orig_time)
 
 
 
@@ -612,6 +676,7 @@ class RawRecording(object):
         self._lab_id = None     # e.g. C05
         self._subj_id = None    # e.g. A2G15X
         self._condition = None  # either "SART" or "SLEEP"
+        self.annotations = None  # filled by run_checks()
         # here we collect all messages emitted via self.log()
         self.logs = {'warning': [], 'error': []}
         self.verified = False
@@ -620,8 +685,8 @@ class RawRecording(object):
         self.list_sidecars()
 
         if self.eeg_file.suffix.lower() == '.vhdr':
-            assert self.vhdr_data is not None, self.log('error', f'No VMRK file for VHDR file: {self.eeg_file=}, needs to be uploaded!')
-            assert self.vhdr_marker is not None, self.log('error', f'No EEG/DAT file for VHDR file: {self.eeg_file=}, needs to be uploaded!')
+            assert self.vhdr_data is not None, self.log('error', f'No EEG/DAT file for VHDR file: {self.eeg_file=}, needs to be uploaded!')
+            assert self.vhdr_marker is not None, self.log('error', f'No VMRK file for VHDR file: {self.eeg_file=}, needs to be uploaded!')
 
         # step 3:
         if run_checks:
@@ -630,17 +695,22 @@ class RawRecording(object):
     def run_checks(self):
         """run checks on the EEG files
 
-        1. check if the right number of sidecar files (log/mat) are present
-        2. check that the log files are actually correct for this condition
-        3. check that the mat files are actually correct for this condition
-        4. check the log files contains the triggers that we expect
-        5. """
+        1. verify mne can load the file at all
+        2. check if the right number of sidecar files (log/mat) are present
+        3. check that the log files match the anticlust file of this subject
+        4. get the annotations: either they are already in the recording, or
+           they are built from the trigger channel + the log files
+        5. verify those annotations against the log files, and save them
+           next to the recording so they are copied along with it
+        """
 
-        # step 1: verify mne can actually load this file
+        # step 1: verify mne can actually load this file. without it, none of
+        # the trigger checks below can run, so give up right away
         try:
-            self.raw = mne.io.read_raw(self.eeg_file, preload=False, verbose='error')
+            raw = data_loading.load_raw(self.eeg_file, lab_id=self.lab_id)
         except Exception as e:
             self.log('error', f'mne could not load this file: {e}')
+            return
 
         # step 2: verify the side-cars are all present and are what we expect
         self.verify_sidecars()
@@ -649,11 +719,38 @@ class RawRecording(object):
         check_log_is_as_expected(self.log_files, self.lab_id, self.subj_id, self.condition)
 
         # step 4: check that we have annotations and if not, create them
-        annotations = filter_annotations(self.raw.annotations)
-        if len(annotations)==0:
+        trigger_setup = infer_trigger_setup(raw, self.lab_id)
+        if trigger_setup=='single-value':
+            annotations = annotations_from_single_value_triggers(raw, self.log_files, self.condition)
+        elif trigger_setup=='trigger-channel':
+            annotations = annotations_from_triggers(raw, self.log_files, self.condition)
+        elif trigger_setup=='annotations':
+            # the recording already carries them, only the comments must go
+            annotations = filter_annotations(raw.annotations)
+        else:
+            raise ValueError(f'unexpected {trigger_setup=}')
 
+        # step 5: verify the annotations against the log file(s)
+        report = check_annotations_to_logfiles(annotations, self.log_files,
+                                               self.condition)
+        if 'ERROR' in report:
+            self.log('error', f'annotations do not match the log files:\n{report}')
 
+        # save them next to the recording, and mark them for copying, so that
+        # the triggers survive independently of the recording's own format.
+        # fif is the only one of the three formats that reads back unchanged:
+        # csv stores absolute timestamps and moves orig_time to the first
+        # annotation, and txt is comma separated without quoting, so a
+        # description that contains a comma makes the reader fail. The name
+        # must end in _annot.fif, else mne warns about the file name.
+        self.annotations = annotations
+        annot_file = self.eeg_file.with_name(f'{self.eeg_file.stem}_annot.fif')
+        annotations.save(annot_file, overwrite=True)
+        if annot_file not in self.extra_files:
+            self.extra_files += [annot_file]
 
+        self.verified = not self.logs['error']
+        return annotations
 
     @property
     def lab_id(self):
@@ -685,7 +782,8 @@ class RawRecording(object):
     def location(self):
         """where the data currently lives: 'flstorage' or 'nextcloud'"""
         eeg_file = Path(self.eeg_file)
-        if eeg_file.is_relative_to(config.data_dir):
+        # data_dir is None on machines without flstorage access
+        if config.data_dir is not None and eeg_file.is_relative_to(config.data_dir):
             return 'flstorage'
         if eeg_file.is_relative_to(config.nextcloud_dir):
             return 'nextcloud'
@@ -872,6 +970,7 @@ class RawRecording(object):
         self.eeg_file = mapping[self.eeg_file]
         self.log_files = [mapping[f] for f in self.log_files]
         self.mat_files = [mapping[f] for f in self.mat_files]
+        self.extra_files = [mapping[f] for f in self.extra_files]
         if self.vhdr_data is not None:
             self.vhdr_data = mapping[self.vhdr_data]
         if self.vhdr_marker is not None:
