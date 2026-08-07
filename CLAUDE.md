@@ -68,14 +68,17 @@ upload through the checks to permanent storage.
   `'warn'`/`'warning'` or `'error'` (see the module-level `LEVELS` dict). Each message is prefixed with
   the `file_id`, collected in `self.logs['warning']` / `self.logs['error']`, and written out
   immediately through the module `logger` — a stdlib `logging.Logger` with its own console handler and
-  a `FileHandler` on `config.nextcloud_dir/warnings.log`, and `propagate=False` so it stays independent
+  a rotating `FileHandler` on `config.nextcloud_dir/automatization.log` (5 MB, truncated rather than
+  backed up, see `TruncatingFileHandler`), and `propagate=False` so it stays independent
   of whatever logging the importing script configures. It returns the formatted message, so the idiom
   `assert cond, self.log('error', '...')` records the message exactly when the assertion trips (Python
   only evaluates the assert message on failure).
 - Telegram is deliberately **not** wired into `log()` — nothing is sent until `send_logs()` is called
   explicitly, which batches everything collected into one message (errors first, each prefixed with its
   level). Each distinct message is only ever sent once: it is hashed and checked/recorded against
-  `config.nextcloud_dir/telegram-warnings.txt`, unless `send_logs(force=True)`.
+  `config.nextcloud_dir/automatization-problems.json`, the central record of what is wrong with the
+  data: `{file_id: {last_update, info, warning, error}}`. A message already in the record was reported before and
+  is not sent again, unless `send_logs(force=True)`. Info is recorded but never sent.
 - `copy_to_flstorage(remove=False)` copies the recording + all sidecars (+ BrainVision companions) to
   `config.data_dir/{lab_id}/{subj_id}/`, verifying each copy by MD5 before optionally deleting the
   source — copy-then-verify-then-delete, so a failure partway through never loses data.

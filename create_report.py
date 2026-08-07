@@ -55,8 +55,112 @@ def _render_specgram(ch, data, sfreq):
     return ch, base64.b64encode(buf.read()).decode('utf-8')
 
 
-def create_report(file, result=None, open_browser=True):
+def _checks_html(result):
+    """the errors, warnings and infos that the checks of a RawRecording left"""
+    verdict = ('<b style="color:#2e7d32">all tests passed</b>' if result.verified
+               else f'<b style="color:#c62828">{len(result.logs["error"])} error(s)</b>')
+    parts = [f'<h3>Checks: {verdict}</h3>']
+    colors = {'error': '#c62828', 'warning': '#ef6c00', 'info': '#555'}
+    for level in ('error', 'warning', 'info'):
+        for msg in result.logs[level]:
+            # the file_id prefix is in the report title already
+            msg = msg.split('] ', 1)[-1]
+            parts += [f'<div style="color:{colors[level]}; font-family:monospace">'
+                      f'{level.upper():>7s}: {html.escape(msg)}</div>']
+    return '\n'.join(parts).replace('\n', '\n') + '\n'
+
+
+def _annotations_html(annotations, condition):
+    """one table of every trigger, with the name that config gives its code"""
+    trigger_map = (config.trigger_map_sart if condition=='SART'
+                   else config.trigger_map_sleep)
+    counts = Counter(annotations.description)
+
+    rows = []
+    for desc, count in sorted(counts.items(), key=lambda x: -x[1]):
+        numbers = re.findall(r'\d+', desc)
+        name = trigger_map.get(int(numbers[0]), '?') if numbers else '?'
+        rows += [f'<tr><td>{html.escape(desc)}</td><td>{name}</td><td>{count}</td></tr>']
+
+    return (f'<details open><summary><h3 style="display:inline">Triggers '
+            f'({len(annotations)} total)</h3></summary>\n'
+            f'<table class="table table-striped">\n'
+            f'<tr><th>Description</th><th>Trigger</th><th>Count</th></tr>\n'
+            + '\n'.join(rows) + '\n</table></details>')
+
+
+def _impedance_html(raw, mapping, montage_chs, pos):
+    """impedance table + topography, for the formats that store them
+
+    Only BrainVision and Curry keep the impedances in the header, so this
+    returns None for everything else. The limits come from the protocol
+    (3.3.2), which differ for passive and for active electrodes - we cannot
+    tell from the file which a lab uses, so both limits are marked.
+    """
+    impedances = getattr(raw, 'impedances', None)
+    if not impedances:
+        return None
+
+    values = {ch: imp['imp'] for ch, imp in impedances.items()
+              if imp.get('imp') is not None and np.isfinite(imp['imp'])}
+    if not values:
+        return None
+    unit = next(iter(impedances.values())).get('imp_unit', 'kOhm')
+
+    # topography of the channels we could place on the head
+    img = ''
+    on_head = [ch for ch in montage_chs if ch in values]
+    if len(on_head) >= 3:
+        idx = [montage_chs.index(ch) for ch in on_head]
+        fig, ax = plt.subplots(figsize=(4.5, 4))
+        with mne.use_log_level('error'):
+            im, _ = mne.viz.plot_topomap([values[ch] for ch in on_head], pos[idx],
+                                         axes=ax, show=False, cmap='RdYlGn_r',
+                                         vlim=(0, max(config.max_impedance_passive,
+                                                      max(values[ch] for ch in on_head))),
+                                         names=[mapping[ch] for ch in on_head])
+        fig.colorbar(im, ax=ax, label=f'impedance [{unit}]')
+        fig.tight_layout()
+        buf = BytesIO()
+        fig.savefig(buf, format='png', dpi=100, bbox_inches='tight')
+        plt.close(fig)
+        buf.seek(0)
+        b64 = base64.b64encode(buf.read()).decode('utf-8')
+        img = f'<img src="data:image/png;base64,{b64}" style="max-width:100%"/>'
+
+    # one small cell per channel instead of one row, so that a 64 channel cap
+    # stays readable next to the head. Worst first, so problems are top left
+    passive, active = config.max_impedance_passive, config.max_impedance_active
+    cells = []
+    for ch, value in sorted(values.items(), key=lambda x: -x[1]):
+        color = ('#c62828' if value >= active else
+                 '#ef6c00' if value >= passive else '#2e7d32')
+        cells += [f'<div style="border-left:3px solid {color}; padding:0 6px">'
+                  f'<span style="color:#666">{html.escape(ch)}</span> '
+                  f'<b style="color:{color}">{value:.1f}</b></div>']
+
+    legend = ' &nbsp;·&nbsp; '.join(
+        [f'<span style="color:#c62828">&#9632;</span> &ge;{active} (active limit)',
+         f'<span style="color:#ef6c00">&#9632;</span> &ge;{passive} (passive limit)',
+         '<span style="color:#2e7d32">&#9632;</span> ok'])
+
+    n_high = sum(v >= passive for v in values.values())
+    return (f'<h3>Impedances in {unit} ({len(values)} channels, {n_high} above '
+            f'{passive})</h3>\n'
+            f'<p style="color:#666; font-size:12px">{legend}</p>\n'
+            f'<div style="display:flex; align-items:flex-start; gap:20px; flex-wrap:wrap">\n'
+            f'{img}\n'
+            f'<div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(94px,1fr)); '
+            f'gap:2px 10px; font-family:monospace; font-size:12px; flex:1; min-width:280px">\n'
+            + '\n'.join(cells) + '\n</div></div>')
+
+
+def create_report(file, result=None, open_browser=True, verbose=True):
     """create a single-file HTML report for a raw EEG file.
+
+    The recording, its annotations and the outcome of every check come from
+    a data_checks.RawRecording, so that the report shows exactly what the
+    checks saw and nothing is loaded or inferred a second time.
 
     Parameters
     ----------
@@ -74,51 +178,31 @@ def create_report(file, result=None, open_browser=True):
     """
     if result is None:
         result = data_checks.RawRecording(file)
+    if result.raw is None:  # constructed with run_checks=False, or it failed
+        result.run_checks()
+    assert result.raw is not None, f'{file} could not be loaded, see {result.logs["error"]}'
 
     lab_id = result.lab_id
     participant_id = result.subj_id
     condition = result.condition
-    log_files = result.log_files
-
-    raw = data_loading.load_raw(file, lab_id=lab_id)
+    raw = result.raw
     fname = Path(file).name
 
     report = mne.Report(title=f'Data Report: {fname} - {lab_id}/{participant_id} - {condition}', verbose=False)
 
     # --- Raw overview (PSD + butterfly) ---
-    report.add_raw(raw, title='Raw Overview', psd=True, butterfly=False)
+    # the psd prints 'Effective window size' and 'Plotting power spectral
+    # density' on its own, which says nothing that the report does not show
+    with mne.use_log_level('error'):
+        report.add_raw(raw, title='Raw Overview', psd=True, butterfly=False)
 
-    # --- Annotations summary ---
-    annotations = raw.annotations
-    ann_counts = Counter(annotations.description)
-    total = len(annotations)
+    # --- What the checks found ---
+    report.add_html(_checks_html(result), title='Checks')
 
-    msg = data_checks.check_annotations_to_logfiles(annotations, log_files, condition)
-
-    check_html = f'<h3>Log file check</h3>\n<pre>{html.escape(msg)}</pre>'
-    report.add_html(check_html, title='Log file check')
-
-    ann_html = f'<details><summary><h3 style="display:inline">Annotations ({total} total)</h3></summary>\n'
-    ann_html += '<table class="table table-striped">\n'
-    ann_html += '<tr><th>Description</th><th>Count</th></tr>\n'
-    for desc, count in sorted(ann_counts.items(), key=lambda x: -x[1]):
-        ann_html += f'<tr><td>{desc}</td><td>{count}</td></tr>\n'
-    ann_html += '</table></details>'
-    # annotations and trigger events are added at the end of the report (see below)
-
-    # --- Events from triggers ---
-    try:
-        events = mne.find_events(raw, min_duration=3 / raw.info['sfreq'])
-        event_counts = Counter(events[:, 2])
-        total_events = len(events)
-
-        ev_html = f'<h3>Trigger Events ({total_events} total)</h3>\n<table class="table table-striped">\n'
-        ev_html += '<tr><th>Event ID</th><th>Count</th></tr>\n'
-        for eid, count in sorted(event_counts.items()):
-            ev_html += f'<tr><td>{eid}</td><td>{count}</td></tr>\n'
-        ev_html += '</table>'
-    except Exception as e:
-        ev_html = f'<p>Could not extract trigger events: {e}</p>'
+    # the annotations of the checks, not raw.annotations: for the labs with a
+    # trigger channel the recording itself carries none
+    annotations = result.annotations if result.annotations is not None else raw.annotations
+    ann_html = _annotations_html(annotations, condition)
 
     # --- Interactive topomap + spectrograms ---
     # the files have no digitization: infer positions by matching channel names
@@ -131,16 +215,26 @@ def create_report(file, result=None, open_browser=True):
     has_montage = len(montage_chs) > 0
 
     if has_montage:
-        raw.set_montage(mont, on_missing='ignore')
-        pos = _find_topomap_coords(raw.info, picks=montage_chs)
+        with mne.use_log_level('error'):
+            raw.set_montage(mont, on_missing='ignore')
+            pos = _find_topomap_coords(raw.info, picks=montage_chs)
     else:
         pos = np.empty((0, 2))
+
+    # --- Impedances, only for the formats that store them in the header ---
+    # never let this stop the report: the impedances are a nice extra, and
+    # every lab writes them a bit differently
+    try:
+        if (imp_html:=_impedance_html(raw, mapping, montage_chs, pos)):
+            report.add_html(imp_html, title='Impedances')
+    except Exception as e:
+        print(f'could not build the impedance section: {e!r}')
 
     # pre-render all spectrograms as base64, one worker process per channel.
     sfreq = raw.info['sfreq']
     results = Parallel(n_jobs=-1)(
         delayed(_render_specgram)(ch, raw.get_data(picks=ch).squeeze(), sfreq)
-        for ch in tqdm(raw.ch_names, 'creating specgrams'))
+        for ch in tqdm(raw.ch_names, 'creating specgrams', disable=not verbose))
     spectrograms = dict(results)
 
     # build SVG: a head topomap for the matched channels, with the remaining
@@ -238,14 +332,14 @@ showSpec('{first_ch}');
 """
     report.add_html(interactive_html, title='Channel Spectrograms')
 
-    # --- Annotations + trigger events (placed at the end of the report) ---
-    report.add_html(ann_html, title='Annotations')
-    report.add_html(ev_html, title='Trigger Events')
+    # --- Triggers (placed at the end of the report) ---
+    report.add_html(ann_html, title='Triggers')
 
-    # --- Save ---
-    out_path = str(Path(file).with_suffix('.html'))
-    report.save(out_path, open_browser=open_browser, overwrite=True)
-    print(f'Report saved to {out_path}')
+    # --- Save --
+    out_path = Path(file).absolute().with_suffix('.html')
+    report.save(out_path, open_browser=open_browser, overwrite=True,
+                verbose='error')
+    if verbose: print(f'Report saved to {out_path}')
     return out_path
 
 

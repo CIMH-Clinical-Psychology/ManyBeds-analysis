@@ -6,12 +6,159 @@ overview.xlsx: tracks every recording and its processing state.
 @author: simon.kern
 """
 import time
+import hashlib
 from pathlib import Path
 
 import openpyxl
 from openpyxl.styles import Font
 
 import config
+import data_checks
+
+
+def create_overview_html(force=False, nextcloud_dir=config.nextcloud_dir):
+    """build overview.html, one page that links to every data report
+
+    Finds the reports in nextcloud_dir/reports by itself, groups them by lab
+    and writes nextcloud_dir/overview.html. The links are relative, so the
+    page works by opening it from the synced folder, without a web server.
+
+    Nextcloud keeps a version of every write, so the page is only written
+    when the set of reports has changed. The fingerprint of that set is in
+    the page itself, as an HTML comment.
+
+    Parameters
+    ----------
+    force : bool
+        Write the page even if no report was added or removed.
+    nextcloud_dir : str or Path
+        Where reports/ is, and where overview.html goes.
+
+    Returns
+    -------
+    Path or None
+        The page, or None if there was nothing new to write.
+    """
+    nextcloud_dir = Path(nextcloud_dir)
+    reports_dir = nextcloud_dir / 'reports'
+    html_file = nextcloud_dir / 'overview.html'
+
+    reports = sorted(reports_dir.glob('*.html')) if reports_dir.is_dir() else []
+
+    # the times are part of the fingerprint as well: a report that was built
+    # again is a change, and it has to move up in the list
+    fingerprint = hashlib.md5(
+        '\n'.join([f'{f.name}{f.stat().st_mtime:.0f}' for f in reports]).encode()).hexdigest()
+    marker = f'<!-- reports {fingerprint} -->'
+    if not force and html_file.is_file() and marker in html_file.read_text(encoding='utf-8'):
+        return None
+
+    # C05_A2G15X_SLEEP.html -> C05, A2G15X, SLEEP. Newest report first.
+    # data_checks knows the naming convention, so ask it instead of reading
+    # the name a second way here
+    entries, labs = [], {}
+    for file in reports:
+        try:
+            lab_id = data_checks.infer_lab_id(file)
+            subj_id = data_checks.infer_participant_id(file)
+        except Exception:
+            # a name that we cannot make sense of. Still show it, so that it
+            # does not disappear from the overview without a word
+            lab_id, subj_id = 'other', file.stem
+        try:
+            # this one also asks the export csv of the lab, so it can fail
+            # on its own, e.g. while a lab has no csv yet
+            condition = data_checks.infer_condition(file)
+        except Exception:
+            condition = ''
+        entries += [(file.stat().st_mtime, lab_id, subj_id, condition, file.name)]
+        labs[lab_id] = labs.get(lab_id, 0) + 1
+    entries.sort(reverse=True)
+    labs = dict(sorted(labs.items()))
+
+    css = """
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 2.5rem 1.5rem 4rem; background: #f6f7f9; color: #1c1e21;
+       font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+header, main, footer { max-width: 1100px; margin: 0 auto; }
+h1 { margin: 0 0 .2rem; font-size: 1.7rem; letter-spacing: -.02em; }
+header p { margin: 0 0 1.2rem; color: #6b7280; }
+.chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 2.5rem; }
+.chip { display: inline-flex; align-items: center; gap: .4rem; padding: .3rem .7rem;
+        border-radius: 999px; text-decoration: none; background: #fff;
+        border: 1px solid #e3e6ea; color: #1c1e21; font-size: .85rem; }
+.chip b { color: #6b7280; font-weight: 600; }
+.chip:hover { border-color: #9aa3ad; }
+.grid { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.card { display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+        padding: .7rem .9rem; border-radius: 10px; text-decoration: none; background: #fff;
+        border: 1px solid #e3e6ea; color: #1c1e21;
+        transition: transform .08s, box-shadow .08s, border-color .08s; }
+.card:hover { border-color: #b9c0c8; box-shadow: 0 2px 8px rgba(0,0,0,.07);
+              transform: translateY(-1px); }
+.who { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
+.meta { display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; }
+.lab { font-size: .7rem; letter-spacing: .06em; color: #9aa3ad; }
+.subj { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
+time { font-size: .72rem; color: #9aa3ad; white-space: nowrap; }
+.cond { font-size: .7rem; font-weight: 700; letter-spacing: .05em; padding: .15rem .45rem;
+        border-radius: 5px; background: #eceef1; color: #6b7280; }
+.cond.sleep { background: #e8ebff; color: #3b46b3; }
+.cond.sart { background: #fdf0dd; color: #a3620a; }
+footer { margin-top: 3rem; color: #9aa3ad; font-size: .8rem; }
+@media (prefers-color-scheme: dark) {
+  body { background: #14161a; color: #e6e8eb; }
+  .chip, .card { background: #1c1f24; border-color: #2c3138; color: #e6e8eb; }
+  .chip:hover, .card:hover { border-color: #495059; box-shadow: none; }
+  .cond { background: #262a30; color: #9aa3ad; }
+  .cond.sleep { background: #262c55; color: #aeb7ff; }
+  .cond.sart { background: #3d2f18; color: #e8b96a; }
+}
+"""
+
+    # the page is only written when a report changes, so a fixed '2 hours ago'
+    # would be wrong by tomorrow. The date is in the page, the browser turns
+    # it into 'x hours ago' every time somebody opens it
+    script = """
+const rtf = new Intl.RelativeTimeFormat(undefined, {numeric: 'always'});
+const units = [['year', 31536000], ['month', 2592000], ['week', 604800],
+               ['day', 86400], ['hour', 3600], ['minute', 60]];
+document.querySelectorAll('time[data-ts]').forEach(el => {
+  const seconds = Date.now() / 1000 - Number(el.dataset.ts);
+  const unit = units.find(u => Math.abs(seconds) >= u[1]);
+  el.textContent = unit ? rtf.format(-Math.round(seconds / unit[1]), unit[0])
+                        : 'just now';
+});
+"""
+
+    chips = '\n'.join([f'<span class="chip">{lab} <b>{count}</b></span>'
+                       for lab, count in labs.items()])
+
+    cards = '\n'.join(
+        [f'<a class="card" href="reports/{name}" title="{name}">'
+         f'<span class="who"><span class="lab">{lab_id}</span>'
+         f'<span class="subj">{subj_id}</span></span>'
+         f'<span class="meta"><span class="cond {condition.lower()}">{condition}</span>'
+         f'<time data-ts="{mtime:.0f}" title="{time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime))}">'
+         f'{time.strftime("%Y-%m-%d", time.localtime(mtime))}</time></span></a>'
+         for mtime, lab_id, subj_id, condition, name in entries])
+    body = (f'<div class="grid">\n{cards}\n</div>' if reports else
+            f'<p>No reports yet in {reports_dir.name}/</p>')
+
+    page = (f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+            f'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            f'<title>ManyBeds data reports</title>\n{marker}\n'
+            f'<style>{css}</style>\n</head>\n<body>\n'
+            f'<header>\n<h1>ManyBeds data reports</h1>\n'
+            f'<p>{len(reports)} report(s) of {len(labs)} lab(s), newest first</p>\n'
+            f'<div class="chips">\n{chips}\n</div>\n</header>\n'
+            f'<main>\n{body}\n</main>\n'
+            f'<footer>last change {time.strftime("%Y-%m-%d %H:%M")}</footer>\n'
+            f'<script>{script}</script>\n</body>\n</html>\n')
+
+    html_file.write_text(page, encoding='utf-8')
+    return html_file
 
 
 class XLSXOverview(object):
