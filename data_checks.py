@@ -965,6 +965,55 @@ def annotations_from_single_value_triggers(raw, log_files, condition,
     return mne.Annotations(onset=onsets, duration=0, description=descriptions)
 
 
+def trigger_excursions(raw, stim_channel=None):
+    """every stretch the trigger line spends away from zero, and how long
+
+    A pulse is not always one clean rectangle: on the Nihon Kohden setups the
+    port settles through intermediate values, so a single trigger shows up as
+    0 -> 1 -> 3 -> 2 -> 0 within a few samples. Anything separated by no more
+    than two samples is therefore taken to be one excursion.
+
+    The width is what makes a merged pulse recognisable: two triggers sent
+    closer together than one pulse is long never let the line return to zero,
+    so they arrive as one excursion of roughly twice the usual length.
+
+    Parameters
+    ----------
+    raw : mne.io.Raw
+        The recording.
+    stim_channel : str, optional
+        Which channel to read. If None, the first channel typed 'stim'.
+
+    Returns
+    -------
+    starts : np.ndarray
+        Sample index at which each excursion begins.
+    widths : np.ndarray
+        Length of each excursion, in samples.
+    """
+    if stim_channel is None:
+        picks = mne.pick_types(raw.info, stim=True)
+        if len(picks)==0:
+            raise ValueError('no stim channel to read the trigger line from')
+        stim_channel = raw.ch_names[picks[0]]
+
+    line = np.round(raw.get_data(picks=[stim_channel])[0]).astype(np.int64)
+    edges = np.flatnonzero(np.diff(line)) + 1
+    runs = [(s, e-s) for s, e in zip(np.r_[0, edges], np.r_[edges, len(line)])
+            if line[s] != 0]
+    if not runs:
+        return np.array([]), np.array([])
+
+    starts, widths, cur, end = [], [], runs[0][0], runs[0][0] + runs[0][1]
+    for s, w in runs[1:]:
+        if s - end <= 2:          # still the same excursion, just settling
+            end = s + w
+        else:
+            starts += [cur]; widths += [end - cur]; cur, end = s, s + w
+    starts += [cur]; widths += [end - cur]
+    return np.array(starts), np.array(widths)
+
+
 def annotations_from_offset_matching(raw, log_files, condition, stim_channel=None,
                                      tolerance=0.5, min_matched=0.9):
     """create annotations by aligning the log to the pulses in *time*.
@@ -1028,11 +1077,31 @@ def annotations_from_offset_matching(raw, log_files, condition, stim_channel=Non
     """
     log_files = sort_log_files(log_files)
     sfreq = raw.info['sfreq']
-    events = mne.find_events(raw, stim_channel=stim_channel, shortest_event=1,
-                             consecutive=False, min_duration=0, verbose='error')
-    if len(events)==0:
+
+    starts, widths = trigger_excursions(raw, stim_channel)
+    if len(starts)==0:
         raise ValueError('no pulses found in the recording at all')
-    pulses = (events[:, 0] - raw.first_samp) / sfreq   # onsets are data-relative
+
+    # Two triggers sent closer together than one pulse is long never let the
+    # line return to zero - the second port write lands while the first is
+    # still asserted - so they arrive as ONE excursion of about twice the
+    # usual width. Split those back up here, before anything is matched: doing
+    # it afterwards is too late, because the merged pulse pushes every
+    # following trigger one place along and the one that ends up without a
+    # pulse is not the one that merged. Only up to 3 pulses worth, beyond that
+    # it is a deliberate long marker (force_value sends one of 0.5s)
+    pulse_n = np.median(widths)
+    pulses, n_merged = [], 0
+    for start, width in zip(starts, widths):
+        k = int(round(width / pulse_n)) if pulse_n else 1
+        k = k if 2 <= k <= 3 else 1
+        n_merged += k - 1
+        pulses += [(start + i*pulse_n) / sfreq for i in range(k)]
+    pulses = np.array(sorted(pulses))   # onsets are relative to the data start
+    if n_merged:
+        logger.warning(f'{n_merged} pulse(s) arrived merged with the one before '
+                       f'them (an excursion of about {2*pulse_n:.0f} instead of '
+                       f'{pulse_n:.0f} samples) and were split apart again')
 
     taken = np.zeros(len(pulses), bool)
     onsets, codes, n_log = [], [], 0

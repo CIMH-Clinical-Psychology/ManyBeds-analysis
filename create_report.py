@@ -190,6 +190,36 @@ def create_report(file, result=None, open_browser=True, verbose=True):
 
     report = mne.Report(title=f'Data Report: {fname} - {lab_id}/{participant_id} - {condition}', verbose=False)
 
+    # the annotations of the checks, not raw.annotations: for the labs with a
+    # trigger channel the recording itself carries none
+    annotations = result.annotations if result.annotations is not None else raw.annotations
+
+    # --- how much cueing happened, for a SLEEP recording ---
+    # added before everything else so it sits at the top of the report: for a
+    # sleep recording this is the number that is looked at first
+    if condition=='SLEEP':
+        codes = [int(found[0]) for desc in annotations.description
+                 if (found:=re.findall(r'\d+', str(desc)))]
+        # 227 is 'sound control' and would pass a startswith('sound ') test,
+        # so it is counted on its own and taken out of the cues
+        cues = Counter(c for c in codes if c!=227 and
+                       config.trigger_map_sleep.get(c, '').startswith('sound '))
+        n_control = sum(1 for c in codes if c==227)
+        rows = ''.join(f'<tr><td>sound {c-128}</td><td>{n}</td></tr>'
+                       for c, n in sorted(cues.items()))
+        report.add_html(
+            f'<h3>Sounds played</h3>'
+            f'<table class="table table-striped">'
+            f'<tr><th>Kind</th><th>Times played</th><th>Different sounds</th></tr>'
+            f'<tr><td>cue sounds</td><td><b>{sum(cues.values())}</b></td>'
+            f'<td>{len(cues)}</td></tr>'
+            f'<tr><td>control sounds</td><td><b>{n_control}</b></td><td>1</td></tr>'
+            f'</table>'
+            f'<details><summary>each cue sound on its own</summary>'
+            f'<table class="table table-striped">'
+            f'<tr><th>Sound</th><th>Times played</th></tr>{rows}</table></details>',
+            title='Sounds played')
+
     # --- Raw overview (PSD + butterfly) ---
     # the psd prints 'Effective window size' and 'Plotting power spectral
     # density' on its own, which says nothing that the report does not show
@@ -199,9 +229,6 @@ def create_report(file, result=None, open_browser=True, verbose=True):
     # --- What the checks found ---
     report.add_html(_checks_html(result), title='Checks')
 
-    # the annotations of the checks, not raw.annotations: for the labs with a
-    # trigger channel the recording itself carries none
-    annotations = result.annotations if result.annotations is not None else raw.annotations
     ann_html = _annotations_html(annotations, condition)
 
     # --- Interactive topomap + spectrograms ---
