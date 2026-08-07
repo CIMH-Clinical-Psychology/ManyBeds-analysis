@@ -51,6 +51,7 @@ NOT done here, this comes later in the preprocessing:
     - filtering
     - preprocessing
 """
+import sys
 import os
 import time
 import getpass
@@ -67,7 +68,6 @@ import shutil
 import telegram_utils
 import json
 import logging
-from filelock import FileLock, Timeout
 from tqdm import tqdm
 import data_checks
 import overview
@@ -88,24 +88,14 @@ logger = data_checks.logger
 log_file = config.nextcloud_dir / 'automatization.log'
 problems_file = config.nextcloud_dir / 'automatization-problems.json'
 lock_file = Path(tempfile.gettempdir()) / f'manybeds-automatization-{getpass.getuser()}.lock'
-lock_holder_file = lock_file.with_suffix('.info')
 
 min_quiet_minutes = 30  # skip recordings younger than this, might not be fully uploaded
 
 #%%#### only ever one run at a time
 
-# lock file so the script is never run twice accidentially.
-lock = FileLock(lock_file, timeout=0)
-try:
-    lock.acquire()
-except Timeout:
-    holder = lock_holder_file.read_text() if lock_holder_file.exists() else '?'
-    raise RuntimeError(f'automatization is already running ({holder}), '
-                       f'aborting this run. lock: {lock_file}') from None
-
-# who we are, so the next run that finds the lock taken can say who has it
-lock_holder_file.write_text(f'pid {os.getpid()} on {socket.gethostname()}, '
-                            f'started {time.strftime("%Y-%m-%d %H:%M:%S")}')
+# lock file so the script is never run twice accidentially. Raises if another
+# living process holds it, and clears the lock if that process is long gone
+lock = utils.acquire_lock(lock_file)
 
 #%%#### check for new data in Nextcloud
 
@@ -132,7 +122,7 @@ if n_known:
             f'Remove {problems_file.name} to reset telegram messages.')
 
 # a run without any file is not worth a sound on the phone
-# telegram_utils.send_message(msg, notify=bool(eeg_files))
+telegram_utils.send_message(msg, notify=bool(eeg_files))
 
 errors = []
 copied = []   # recordings that made it to permanent storage, for the summary
@@ -145,7 +135,7 @@ for i, file in enumerate(eeg_files):
 
     # run checks
     rec.run_checks()
-    continue
+
     # send a short notification via telegram
     rec.send_logs()
 
@@ -155,12 +145,12 @@ for i, file in enumerate(eeg_files):
     # if all the checks passed: copy to flstorage
     # disabled for local testing. Only count it as copied once the copy
     # returned, so the summary never claims a file that did not make it
-    # rec.copy_to_flstorage(remove=True)
-    # copied += [file.name]
+    rec.copy_to_flstorage(remove=True)
+    copied += [file.name]
 
     # next, create the report for manual flagging and overview
     # save a copy of the report in the nextcloud for a HTML overview
-    report_file = rec.create_report(open_browser=False)
+    report_file = rec.create_report(open_browser=hasattr(sys, 'ps1'))  # only True if in REPL
     shutil.copy2(report_file, config.report_dir / report_file.name)
 
 overview.create_overview_html()
@@ -206,5 +196,4 @@ warn_leftover_files(config.nextcloud_dir)
 # but in Spyder the process stays alive between runs, so without this the
 # next run of the same session would find the lock taken by itself
 telegram_utils.disable_forward_exceptions()
-lock_holder_file.unlink(missing_ok=True)
 lock.release()

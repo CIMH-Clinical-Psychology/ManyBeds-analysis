@@ -12,10 +12,17 @@ e.g. 'EEG P7-CPz', 'EEG Cz-A2', 'EEG O1-M2' or 'Fz_1'. To draw topographies we
 extract the *active* electrode label from each channel name and match it
 against a standard 10-05 montage.
 """
+import os
 import re
 import mne
 import json
+import time
+import socket
+import logging
 from pathlib import Path
+from filelock import FileLock, Timeout
+
+logger = logging.getLogger(__name__)
 
 # old 10-20 labels -> modern 10-10/10-05 equivalents used by MNE montages
 _ALIASES = {
@@ -144,3 +151,72 @@ def load_json(json_file, default={}):
     with open(json_file, 'r') as f:
         content = json.load(f)
     return content
+
+
+def acquire_lock(lock_file):
+    """take an exclusive lock for this script, or refuse to run
+
+    So that a job started every hour never runs on top of itself: two
+    processes checking the same files, writing the same sidecars and racing
+    over the same json. The lock is an flock(2), which the kernel drops as
+    soon as the process ends, however it ends, so a crashed or killed run
+    leaves nothing behind that has to be cleaned up by hand.
+
+    Two things happen here beyond a plain FileLock:
+
+    - who holds it is noted in a `.info` file next to the lock, so the run
+      that finds it taken can say which process to go and look at. That needs
+      its own file because filelock opens the lock file itself with O_TRUNC,
+      and a run that *fails* to acquire would empty it on the way in.
+    - the noted process is checked for being alive. The kernel cannot drop an
+      flock while the FileLock object is still referenced somewhere, which is
+      what happens after running the script once inside an IPython/Spyder
+      kernel that is then left open. If that process is gone, the lock is
+      stale and gets removed instead of blocking everything for ever.
+
+    Parameters
+    ----------
+    lock_file : str or Path
+        Where to keep the lock. Keep it local - flock has no meaning across a
+        synced folder, and a file appearing and vanishing every hour in
+        Nextcloud is only sync noise.
+
+    Returns
+    -------
+    filelock.FileLock
+        The acquired lock. `lock.release()` gives it back, though the kernel
+        does that by itself when the process ends. Keep the returned object
+        in a variable: filelock releases in __del__, so calling this without
+        assigning the result takes the lock and drops it again right away.
+
+    Raises
+    ------
+    RuntimeError
+        If another, living process holds the lock.
+    """
+    lock_file = Path(lock_file)
+    holder_file = lock_file.with_suffix('.info')
+    lock = FileLock(lock_file, timeout=0)
+
+    try:
+        lock.acquire()
+    except Timeout:
+        holder = holder_file.read_text() if holder_file.exists() else '?'
+        try:
+            os.kill(int(holder.split()[1]), 0)  # only asks, does not signal
+            alive = True
+        except PermissionError:
+            alive = True     # somebody else's process, so it does exist
+        except (ProcessLookupError, ValueError, IndexError):
+            alive = False    # gone, or no pid was ever noted
+        if alive:
+            raise RuntimeError(f'already running ({holder}), aborting this '
+                               f'run. lock: {lock_file}') from None
+        logger.warning(f'removing a stale lock, its process is gone ({holder})')
+        lock_file.unlink(missing_ok=True)
+        lock = FileLock(lock_file, timeout=0)
+        lock.acquire()
+
+    holder_file.write_text(f'pid {os.getpid()} on {socket.gethostname()}, '
+                           f'started {time.strftime("%Y-%m-%d %H:%M:%S")}')
+    return lock

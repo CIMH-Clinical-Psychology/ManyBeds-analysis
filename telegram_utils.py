@@ -65,6 +65,11 @@ STATE_FILE = Path.home() / '.manybeds-telegram-bot.json'
 # the next cron tick, and force_rescan must not be started twice
 POLL_LOCK = Path(tempfile.gettempdir()) / 'manybeds-telegram-poll.lock'
 COMMAND_TIMEOUT = 3600  # seconds a single command may take before it is killed
+# cron starts us once a minute, but nobody wants to wait a minute for a
+# command to be picked up. So one run polls several times, spread over the
+# minute, instead of only looking once right at the top of it
+POLL_REPEATS = 5   # how often one cron run reads the chat
+POLL_EVERY = 10    # seconds between those reads
 
 # Telegram throttles bots: roughly one message per second to a chat, and only
 # ~20 per minute to a *group*. The automatization sends one message per
@@ -667,7 +672,10 @@ def _force_rescan(args=''):
     n_known = len(json.loads(problems_file.read_text())) if problems_file.exists() else 0
     problems_file.unlink(missing_ok=True)
 
-    script = Path(__file__).with_name('automatization.py')
+    # config.py sits next to automatization.py in the repo. NOT Path(__file__):
+    # Spyder can run this file with __file__ missing from the globals, and then
+    # the command fails with a NameError instead of doing anything
+    script = Path(config.__file__).with_name('automatization.py')
     lines = [f'ran {script.name}']
     try:
         # no stdin: the script must never sit and wait for a person
@@ -731,11 +739,14 @@ def _send_errors(args=''):
 
 if __name__ == '__main__':
     if len(sys.argv) == 1:            # the cron case: read chat, run commands
-        for name, _ in poll_commands():
-            print(f'handled /{name}')
+        for i in range(POLL_REPEATS):
+            if i:
+                time.sleep(POLL_EVERY)
+            for name, _ in poll_commands():
+                print(f'handled /{name}')
     elif sys.argv[1] == '--register':
         register_commands()
     else:
-        print(f'usage: {Path(__file__).name} [--register]\n\n'
+        print(f'usage: telegram_utils.py [--register]\n\n'
               f'without arguments, reads new chat messages and runs the '
               f'commands in them:\n' + _help())

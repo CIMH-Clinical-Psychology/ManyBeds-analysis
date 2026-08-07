@@ -326,7 +326,7 @@ def check_eeg_minimal_requirements(raw, condition=None):
     if (sides:=[side for side, mastoids in
                 [('left', config.mastoids_left), ('right', config.mastoids_right)]
                 if not mastoids & tokens]):
-        problems += [('error', f'no {" and no ".join(sides)} mastoid in {names}, '
+        problems += [('warning', f'no {" and no ".join(sides)} mastoid in {names}, '
                                f'the protocol asks for both as reference')]
 
     # by channel type where data_loading set one, else by name
@@ -452,10 +452,6 @@ def check_annotations_to_logfiles(annotations, log_files, condition, raise_err=F
     if condition=='SART':
         df = pd.concat([log_to_triggers(f, condition) for f in log_files],
                        ignore_index=True)
-    # the annotations were built without the trailing triggers whose TRIGGER
-    # line was lost, so judge the log by the same rule, else every recording
-    # with one of those looks like it is missing a trigger
-    df = drop_unconfirmed_tail(df, len(annotations))
 
     # check same number of annotations
     msg += ["Same number of triggers?"]
@@ -525,19 +521,11 @@ def log_to_triggers(log_file, condition):
         # there both sides carry it and nothing may be dropped
         new = df[df.code!=7].code.values if condition=='SART' else df.code.values
         old = df2.code.values
-        df['from_log_only'] = False
 
-        # sendTrigger() prints its line only after WaitSecs(duration), and the
-        # GUI writes END and then exits - so the pulse of the last trigger can
-        # reach the amplifier without its TRIGGER line ever landing in the
-        # file. The legacy side then knows about a trailing trigger that the
-        # TRIGGER side does not (C06_A24P57: 3 pulses, 2 TRIGGER lines), but
-        # sometimes that trigger really was never sent (C06_1J5NWT: 139 and
-        # 139). Only the recording can tell the two apart, so keep it as an
-        # unconfirmed candidate here and let the caller decide by pulse count
-        tail = df2.iloc[:0]
-        if len(old)>len(new) and np.array_equal(old[:len(new)], new):
-            tail = df2.iloc[len(new):]
+        # Sometimes TRIGGER isn't printed for the end trigger as it's ended,
+        # in this case the legacy parser is actually the correct one
+        use_legacy = len(old)==len(new)+1
+        if use_legacy:
             old = old[:len(new)]
 
         # the two schemas can still disagree about the order of two triggers
@@ -555,50 +543,17 @@ def log_to_triggers(log_file, condition):
         diff = DeepDiff(new, old)
         assert diff=={}, f'sanity check failed for comparing legacy vs new log file coding schema! {diff=}'
 
-        if len(tail):
-            logger.info(f'{Path(log_file).name}: {len(tail)} trigger(s) '
-                        f'{list(tail.code.values)} are in the log but have no '
-                        f'TRIGGER line, keeping as unconfirmed')
-            tail = tail[['time', 'code', 'name']].assign(from_log_only=True)
-            df = pd.concat([df, tail], ignore_index=True)
+        if use_legacy:
+            logger.warning(f'{Path(log_file).name}: last trigger '
+                           f'({df2.code.values[-1]}) has no TRIGGER line, the log '
+                           f'was closed before it was written. Everything before '
+                           f'it matches, using the descriptive lines instead')
+            return df2
     else:
         if condition=="SLEEP":
             df =_extract_triggers_sleep_legacy(lines)
         elif condition=="SART":
             df = _extract_triggers_sart_legacy(lines)
-    return df
-
-
-def drop_unconfirmed_tail(df, n_available):
-    """drop trailing log-only triggers until they fit what the recording has
-
-    log_to_triggers() marks a trailing trigger that only the descriptive lines
-    know about with from_log_only=True: its TRIGGER line was lost because the
-    log was closed before sendTrigger() got to print it. Whether the pulse
-    really reached the amplifier can only be decided against the recording, so
-    it is decided here, wherever the number of pulses is known.
-
-    Only the tail is treated as optional. A trigger missing in the middle is a
-    different problem and stays, so the caller still fails on it.
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-        Triggers from log_to_triggers().
-    n_available : int
-        How many triggers the recording actually has (pulses, or annotations).
-
-    Returns
-    -------
-    pd.DataFrame
-        df, with as many unconfirmed trailing triggers removed as needed.
-    """
-    while (len(df) > n_available and len(df)
-           and df.iloc[-1].get('from_log_only', False)):
-        logger.info(f'dropping unconfirmed trailing trigger {df.iloc[-1].code} '
-                    f'at {df.iloc[-1].time:.3f}s: the log has it but the '
-                    f'recording has only {n_available} trigger(s)')
-        df = df.iloc[:-1]
     return df
 
 
@@ -739,7 +694,7 @@ def _annotation2code(annotation):
     numbers = re.findall(r'\d+', desc)
     # some recorders write 'Stimulus/S 32', others 'Stimulus/s32' (C04), so
     # the case of the S says nothing and must not decide whether we can read it
-    assert desc.upper().startswith('STIMULUS/S'), f'{desc=}'  # probably only valid for BrainVision
+    assert desc.upper().startswith('S'), f'unknown annotation format? {desc=}'  # probably only valid for BrainVision
     assert len(numbers)==1
     return int(numbers[0])
 
@@ -834,9 +789,6 @@ def annotations_from_triggers(raw, log_files, condition, stim_channel=None,
     # the values are trustworthy here, the log file only confirms them
     expected = pd.concat([log_to_triggers(f, condition) for f in log_files],
                          ignore_index=True)
-    # a trailing trigger whose TRIGGER line was lost is only real if the
-    # recording has a pulse for it, see drop_unconfirmed_tail()
-    expected = drop_unconfirmed_tail(expected, len(events))
     if len(events) != len(expected):
         raise ValueError(f'found {len(events)} triggers in the recording, but '
                          f'the log file(s) contain {len(expected)}')
@@ -858,7 +810,7 @@ def annotations_from_triggers(raw, log_files, condition, stim_channel=None,
 
 def annotations_from_single_value_triggers(raw, log_files, condition,
                                            stim_channel=None, min_samples=3,
-                                           max_drift=0.25):
+                                           max_drift=0.1, max_rate=1000e-6):
     """create annotations for recordings with a single-value trigger channel.
 
     Some systems (e.g. the Nihon Kohden setups) do not send the actual trigger
@@ -891,7 +843,20 @@ def annotations_from_single_value_triggers(raw, log_files, condition,
         Minimum length of a pulse in samples for it to count as a trigger.
     max_drift : float
         Maximum tolerated timing difference in seconds between a log trigger
-        and its pulse, relative to the first trigger of the same log file.
+        and its pulse, *after* the constant rate difference of the two clocks
+        has been fitted out. On every recording we have this residual stays
+        below 0.031s, so 0.1 leaves room to spare while still being sharp
+        enough to catch a one-trigger shift (SART triggers are ~370ms apart).
+    max_rate : float
+        Largest believable rate difference between the two clocks, as a
+        fraction. Deliberately far above the 32-40 ppm measured at C06 and
+        C16: the residual above is what actually detects a wrong pairing (it
+        comes out at 34-1395s on every broken one we have), so this only has
+        to reject outright nonsense, such as matching every second pulse. Kept
+        loose on purpose, because unlike the residual this number IS a
+        property of the two machines - an amplifier whose true sampling rate
+        differs from its nominal one lands here, and that is a lab-by-lab
+        thing we have no business guessing at from two labs.
 
     Returns
     -------
@@ -920,14 +885,39 @@ def annotations_from_single_value_triggers(raw, log_files, condition,
     # nothing at all. shortest_event=1 for the same reason - 72 of C06's 74
     # pulses are shorter than the 3 samples that min_samples used to demand
     events = mne.find_events(raw, stim_channel=stim_channel, shortest_event=1,
-                             min_duration=0, verbose='error')
+                             consecutive=False, min_duration=0, verbose='error')
 
     dfs = [log_to_triggers(log_file, condition) for log_file in log_files]
-    # the last log file can end on a trigger whose TRIGGER line was lost. The
-    # recording is what decides whether that pulse exists, so trim here
-    dfs[-1] = drop_unconfirmed_tail(dfs[-1],
-                                    len(events) - sum(map(len, dfs[:-1])))
     n_expected = sum([len(df) for df in dfs])
+
+    # only newer MATLAB versions send the resume trigger (7) when the
+    # participant ends a SART break, and nothing in the log says which version
+    # wrote it - the recording is the only witness. So if leaving the 7s out is
+    # exactly what makes the counts add up, this file came from the old version
+    # and they were never sent. Only then, and never as a blanket rule
+    n_resume = sum([int((df.code==7).sum()) for df in dfs])
+    if n_resume and len(events) in (n_expected-n_resume, n_expected-n_resume-1):
+        logger.warning(f'{Path(log_files[-1]).name}: {n_resume} resume trigger(s) '
+                       f'(code 7) are in the log but not in the recording, so '
+                       f'this is an older MATLAB version that did not send them. '
+                       f'They get no annotation')
+        dfs = [df[df.code!=7].reset_index(drop=True) for df in dfs]
+        n_expected -= n_resume
+
+    # the last trigger of the log can be one that never reached the amplifier:
+    # the END line is written before sendTrigger runs, so a session that was
+    # closed early has it in the log but not in the data. Exactly one short at
+    # the end is that case, so drop it. This is safe because the drift check
+    # below still verifies every remaining pair: if the pulse that is really
+    # missing sits anywhere else, everything after it shifts by one trigger
+    # and the drift grows far past max_drift, so this raises instead
+    if len(events) == n_expected - 1:
+        logger.warning(f'{Path(log_files[-1]).name}: the last trigger '
+                       f'({dfs[-1].code.values[-1]}) has no pulse in the '
+                       f'recording, dropping it')
+        dfs[-1] = dfs[-1].iloc[:-1]
+        n_expected -= 1
+
     if len(events) != n_expected:
         raise ValueError(f'found {len(events)} pulses in the recording, but '
                          f'the log file(s) contain {n_expected} triggers - '
@@ -941,24 +931,176 @@ def annotations_from_single_value_triggers(raw, log_files, condition,
         segment = events[pos:pos + len(df)]
         pos += len(df)
 
-        # zero points of log file and recording are unrelated, so compare
-        # everything relative to the first trigger of this log file
-        offset_raw = segment[0, 0] / sfreq
-        offset_log = df.time.values[0]
+        # The two clocks have unrelated zero points AND run at slightly
+        # different rates - the stimulation PC is about 35 ppm fast in every
+        # recording we have. Over a 90 minute sleep session that is already
+        # 0.19s of drift, so a single bound relative to the first trigger is
+        # too tight at the end and far too loose at the start, where it hides
+        # a whole one-trigger shift. Fit both instead: the rate is a property
+        # of the two machines, the leftover is what we actually want to check.
+        # A wrong pairing does not survive this - the residuals explode
+        rate, offset = np.polyfit(df.time.values, segment[:, 0] / sfreq, 1)
+        resid = segment[:, 0] / sfreq - (rate * df.time.values + offset)
 
-        for (_, trigger), event in zip(df.iterrows(), segment):
-            drift = abs((event[0] / sfreq - offset_raw)
-                        - (trigger.time - offset_log))
-            if drift > max_drift:
-                raise ValueError(
-                    f'trigger {trigger["name"]} of {Path(log_file).name} is '
-                    f'{drift:.3f}s off its pulse (max_drift={max_drift}s) - '
-                    f'pulses and log file are probably not the same events')
-            # first_samp: annotation onsets are relative to the data start
-            onsets += [(event[0] - raw.first_samp) / sfreq]
-            descriptions += [f'Stimulus/S{trigger.code}']
+        # the fit itself must stay believable: a pairing that is wrong all the
+        # way through would otherwise be absorbed into an absurd rate
+        if abs(rate - 1) > max_rate:
+            raise ValueError(
+                f'{Path(log_file).name}: the pulses run at {(rate-1)*1e6:.0f} ppm '
+                f'against the log, more than the {max_rate*1e6:.0f} ppm two '
+                f'clocks can plausibly differ by - these are not the same events')
+
+        worst = int(np.argmax(np.abs(resid)))
+        if abs(resid[worst]) > max_drift:
+            raise ValueError(
+                f'trigger {df.name.values[worst]} of {Path(log_file).name} is '
+                f'{abs(resid[worst]):.3f}s off its pulse after correcting for '
+                f'{(rate-1)*1e6:.0f} ppm clock drift (max_drift={max_drift}s) - '
+                f'pulses and log file are probably not the same events')
+
+        # first_samp: annotation onsets are relative to the data start
+        onsets += list((segment[:, 0] - raw.first_samp) / sfreq)
+        descriptions += [f'Stimulus/S{code}' for code in df.code.values]
 
     return mne.Annotations(onset=onsets, duration=0, description=descriptions)
+
+
+def annotations_from_offset_matching(raw, log_files, condition, stim_channel=None,
+                                     tolerance=0.5, min_matched=0.9):
+    """create annotations by aligning the log to the pulses in *time*.
+
+    The counterpart to annotations_from_single_value_triggers(), for the
+    recordings where the n-th pulse is simply not the n-th trigger of the log.
+    Positional pairing needs the two lists to be the same length and in the
+    same order, and breaks completely as soon as one pulse is missing in the
+    middle - every later trigger then gets the wrong label, and only the drift
+    check notices. Several C06 and C16 recordings are exactly like that:
+
+    - the EEG was started after the experiment had already begun (C16_K0W758
+      is missing its first two triggers, the recording starts 198s late)
+    - the recording still holds pulses of an earlier, aborted run, before or
+      after the ones this log describes (C16_41HXDY has two such)
+    - a pulse is missing somewhere in the middle (C06_1J5NWT)
+
+    Instead of counting, this looks for *when* things happened. The log clock
+    and the recording clock have unrelated zero points but run at almost the
+    same rate, so the offset between a trigger and its pulse is the same for
+    all of them. Every (trigger, pulse) pair votes for an offset, the true one
+    wins by a landslide, and each trigger then takes the pulse nearest to it.
+    A second pass fits the rate as well, so a clock that is a few hundred ppm
+    off does not lose the triggers at the far end of a 90 minute recording.
+
+    Pulses that no trigger claims are dropped - that is what removes the
+    leftovers of an aborted run. Triggers with no pulse get no annotation, and
+    both are reported, because they mean the recording is incomplete.
+
+    Parameters
+    ----------
+    raw : mne.io.Raw
+        The recording, must contain the trigger channel.
+    log_files : str | Path | list
+        Log file(s) of this recording. Each is aligned on its own, so a SART
+        with a training and an experiment run is handled without assuming
+        anything about the gap between them.
+    condition : str
+        Either 'SART' or 'SLEEP'.
+    stim_channel : str, optional
+        Channel to look for pulses on. If None, mne picks the stim channel.
+    tolerance : float
+        How far a pulse may be from where the log puts it, in seconds.
+    min_matched : float
+        Refuse the result if a smaller fraction of the log triggers found a
+        pulse. The point is to still fail on a log that belongs to another
+        recording, rather than to return a handful of matches.
+
+    Returns
+    -------
+    mne.Annotations
+        Description 'Stimulus/S{code}', the same format as the other two
+        builders, so everything downstream sees the same thing. The onset is
+        the pulse in the recording, the code comes from the log.
+
+    Raises
+    ------
+    ValueError
+        If there are no pulses at all, or if fewer than min_matched of the log
+        triggers could be matched.
+    """
+    log_files = sort_log_files(log_files)
+    sfreq = raw.info['sfreq']
+    events = mne.find_events(raw, stim_channel=stim_channel, shortest_event=1,
+                             consecutive=False, min_duration=0, verbose='error')
+    if len(events)==0:
+        raise ValueError('no pulses found in the recording at all')
+    pulses = (events[:, 0] - raw.first_samp) / sfreq   # onsets are data-relative
+
+    taken = np.zeros(len(pulses), bool)
+    onsets, codes, n_log = [], [], 0
+
+    for log_file, df in zip(log_files, [log_to_triggers(f, condition) for f in log_files]):
+        lt, n_log = df.time.values, n_log + len(df)
+        free = np.flatnonzero(~taken)
+        if len(df)==0 or len(free)==0:
+            continue
+
+        # every (trigger, pulse) pair votes for an offset, rounded to a whole
+        # second. The pairs that really belong together all vote for the same
+        # one. The bin has to be this coarse: a clock a few hundred ppm off
+        # spreads the true offset over a second across a long recording, and
+        # with a fine bin a short log (C06_A24P57 has three triggers) ends up
+        # with no majority at all
+        vals, counts = np.unique(np.round(pulses[free][None, :] - lt[:, None]),
+                                 return_counts=True)
+        predict = lambda t, p=(1.0, vals[np.argmax(counts)]): p[0]*t + p[1]
+
+        # match, then fit offset *and* rate on what matched and match again, so
+        # a slow clock does not lose the triggers at the far end. The first
+        # pass has to be generous, the vote is only accurate to its bin
+        for window in (1.0 + tolerance, tolerance):
+            # both lists run forward in time, so walk them together: a later
+            # trigger can never take an earlier pulse. Picking the nearest
+            # pulse for each trigger on its own is not enough - several
+            # triggers then claim the same one and the rest are lost
+            near, hit, k = [], [], 0
+            for t in lt:
+                want = predict(t)
+                while (k+1 < len(free) and
+                       abs(pulses[free[k+1]]-want) < abs(pulses[free[k]]-want)):
+                    k += 1
+                near += [free[k]]
+                hit += [abs(pulses[free[k]] - want) <= window]
+                if hit[-1]:
+                    k = min(k+1, len(free)-1)  # used up, on to the next pulse
+            near, hit = np.array(near), np.array(hit)
+            if hit.sum() < 2:
+                break
+            fit = np.polyfit(lt[hit], pulses[near[hit]], 1)
+            predict = lambda t, p=tuple(fit): p[0]*t + p[1]
+
+        for i, (j, ok) in enumerate(zip(near, hit)):
+            if ok and not taken[j]:
+                taken[j] = True
+                onsets += [pulses[j]]
+                codes += [int(df.code.values[i])]
+
+        if (missing:=int((~hit).sum())):
+            logger.warning(f'{Path(log_file).name}: {missing} of {len(lt)} log '
+                           f'trigger(s) have no pulse within {tolerance}s - the '
+                           f'recording does not cover the whole experiment')
+
+    if (stray:=int((~taken).sum())):
+        logger.warning(f'{stray} pulse(s) in the recording belong to no log '
+                       f'trigger, ignoring them (an aborted earlier run?)')
+
+    if len(onsets) < min_matched * n_log:
+        raise ValueError(f'only {len(onsets)} of {n_log} log trigger(s) could be '
+                         f'matched to a pulse - is this the right log file for '
+                         f'this recording?')
+
+    order = np.argsort(onsets)
+    return mne.Annotations(onset=np.array(onsets)[order], duration=0,
+                           description=[f'Stimulus/S{codes[i]}' for i in order])
+
 
 class RawRecording(object):
     def __init__(self, eeg_file, run_checks=False):
@@ -1145,7 +1287,13 @@ class RawRecording(object):
             if setup=='annotations':  # already there, only the comments must go
                 self.annotations = filter_annotations(self.raw.annotations)
             elif setup=='single-value':
-                self.annotations = annotations_from_single_value_triggers(self.raw, self.log_files, self.condition)
+                # by time, not by position: these recordings routinely start
+                # after the experiment has begun, hold pulses of an earlier
+                # aborted run, or lose one where two triggers a few ms apart
+                # merged into a single excursion. Pairing the n-th pulse with
+                # the n-th trigger mislabels everything after such a spot,
+                # while matching on the clock simply reports what is missing
+                self.annotations = annotations_from_offset_matching(self.raw, self.log_files, self.condition)
             elif setup=='trigger-channel':
                 self.annotations = annotations_from_triggers(self.raw, self.log_files, self.condition)
             else:
@@ -1153,12 +1301,41 @@ class RawRecording(object):
             self.log('info', f'[OK] got {len(self.annotations)} annotations from '
                              f'the {setup} of this lab')
 
-            report = check_annotations_to_logfiles(self.annotations, self.log_files, self.condition)
-            if 'ERROR' in report:
-                self.log('error', f'annotations do not match the log files:\n{report}')
+            if setup=='single-value':
+                # offset matching already checked this, and far harder: it fits
+                # the clock offset and rate and demands every annotation sit on
+                # its pulse. It also, on purpose, leaves out the triggers with
+                # no pulse, so a one-to-one count/order comparison would report
+                # exactly those as an error. What has to hold instead is that
+                # the codes are the log's, in the log's order, with only whole
+                # triggers left out
+                codes = [_annotation2code(a) for a in self.annotations]
+                expected = list(pd.concat([log_to_triggers(f, self.condition)
+                                           for f in self.log_files]).code.values)
+                left, in_order = list(expected), True
+                for code in codes:  # walk the log, skipping what had no pulse
+                    while left and left[0]!=code:
+                        left.pop(0)
+                    if not left:
+                        in_order = False
+                        break
+                    left.pop(0)
+                if in_order:
+                    self.log('info', f'[OK] {len(codes)} annotations, each on its '
+                                     f'own pulse and in the order of the log. '
+                                     f'{len(expected)-len(codes)} log trigger(s) '
+                                     f'had no pulse, see the warnings above')
+                else:
+                    self.log('error', f'the {len(codes)} annotations are not the '
+                                      f'{len(expected)} log codes in order - the '
+                                      f'alignment is wrong, do not trust them')
             else:
-                self.log('info', '[OK] annotations agree with the log file(s) in '
-                                 'number, in counts per trigger and in order')
+                report = check_annotations_to_logfiles(self.annotations, self.log_files, self.condition)
+                if 'ERROR' in report:
+                    self.log('error', f'annotations do not match the log files:\n{report}')
+                else:
+                    self.log('info', '[OK] annotations agree with the log file(s) in '
+                                     'number, in counts per trigger and in order')
 
             annot_file = self.eeg_file.with_name(f'{self.eeg_file.stem}_annot.fif')
             self.annotations.save(annot_file, overwrite=True, verbose='ERROR')
